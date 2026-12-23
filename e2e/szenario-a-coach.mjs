@@ -4,7 +4,7 @@ const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).fo
 const b = await browser();
 const page = await newPage(b);
 await login(page, "coach@example.com");
-check(page.url().endsWith("/coach"), "Coach landet nach Code-Login im Coach-Bereich");
+check(page.url().endsWith("/coach"), "Coach landet nach dem Festlegen des Passworts im Coach-Bereich");
 await page.screenshot({ path: SHOTS + "coach-uebersicht.png", fullPage: true });
 
 // Einrichtung: Webhook + Einladungscode

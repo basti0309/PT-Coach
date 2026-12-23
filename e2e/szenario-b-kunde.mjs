@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { BASE, SHOTS, browser, check, latestMail, newPage } from "./lib.mjs";
+import { BASE, PASSWORD, SHOTS, browser, check, confirmLink, login, newPage, rememberPassword, setPasswordViaMail } from "./lib.mjs";
 const invite = fs.readFileSync(new URL("./.state/invite.txt", import.meta.url), "utf8").trim().slice(0, 10);
 const b = await browser();
 
@@ -8,36 +8,57 @@ let page = await newPage(b, true);
 await page.goto(BASE + "/registrieren");
 await page.fill("input[name=fullName]", "Dora Neu");
 await page.fill("input[name=email]", "dora@example.com");
+await page.fill("input[name=password]", PASSWORD);
+await page.fill("input[name=repeat]", PASSWORD + "x");
 await page.fill("input[name=code]", "FALSCH123");
 await page.click("button:has-text('Registrieren')");
 await page.waitForSelector("text=Der Einladungscode stimmt nicht.");
 check(true, "Falscher Einladungscode wird abgelehnt");
-const since = Date.now() - 1000;
 await page.fill("input[name=code]", invite.toLowerCase());
 await page.click("button:has-text('Registrieren')");
-await page.waitForSelector("#code");
-const mail = await latestMail("dora@example.com", since);
-await page.fill("#code", /Code[^0-9]*(\d{6})/.exec(mail.Text)[1]);
+await page.waitForSelector("text=Die beiden Passwörter stimmen nicht überein.");
+check(true, "Abweichende Passwort-Wiederholung wird abgelehnt");
+const since = Date.now() - 1000;
+await page.fill("input[name=repeat]", PASSWORD);
+await page.click("button:has-text('Registrieren')");
+await page.waitForSelector("text=Dein Konto ist angelegt");
+check(true, "Registrierung mit Einladungscode und Passwort → Bestätigungsmail");
+// Vor der Bestätigung klappt die Anmeldung nicht
+await page.goto(BASE + "/login");
+await page.fill("#email", "dora@example.com");
+await page.fill("#password", PASSWORD);
 await page.click("button:has-text('Anmelden')");
-await page.waitForURL(/\/kunde$/);
-check(true, "Registrierung mit Einladungscode → sofort Kundenbereich");
+await page.waitForSelector("text=Bitte bestätige zuerst deine E-Mail-Adresse");
+check(true, "Anmeldung vor Bestätigung der Adresse wird abgelehnt");
+const doraLink = await confirmLink("dora@example.com", since);
+await page.context().close();
+page = await newPage(b, true);
+await page.goto(doraLink);
+await page.waitForURL(/\/kunde$/, { timeout: 15000 });
+check(true, "Bestätigungslink (auch in fremdem Browser) → Kundenbereich");
 await page.screenshot({ path: SHOTS + "kunde-heute-dora.png" });
 await page.context().close();
-
-// 2) Login per Link in einem ANDEREN Browser-Kontext (wie Link aus Mail-App)
+rememberPassword("dora@example.com");
 page = await newPage(b, true);
-const since2 = Date.now() - 1000;
 await page.goto(BASE + "/login");
-await page.fill("#email", "clara@example.com");
-await page.click("text=Anmeldelink senden");
-await page.waitForSelector("#code");
-const mail2 = await latestMail("clara@example.com", since2);
-const link = /\( (http[^ ]+auth\/confirm[^ ]+) \)/.exec(mail2.Text)[1];
+await page.fill("#email", "dora@example.com");
+await page.fill("#password", "falsches-passwort");
+await page.click("button:has-text('Anmelden')");
+await page.waitForSelector("text=E-Mail-Adresse oder Passwort stimmt nicht.");
+check(true, "Falsches Passwort wird abgelehnt");
+await login(page, "dora@example.com");
+check(page.url().endsWith("/kunde"), "Anmeldung mit E-Mail und Passwort → Kundenbereich");
+await page.context().close();
+
+// 2) Erstes Passwort per Link aus der Mail (vom Coach angelegter Kunde)
+page = await newPage(b, true);
+await setPasswordViaMail(page, "clara@example.com");
+check(page.url().endsWith("/kunde"), "Passwort per Link festgelegt → Kundenbereich");
 await page.context().close();
 page = await newPage(b, true);
-await page.goto(link);
+await login(page, "clara@example.com");
 await page.waitForURL(/\/kunde$/, { timeout: 15000 });
-check(true, "Login per Link (token_hash) funktioniert in einem fremden Browser");
+check(true, "Anmeldung mit dem neuen Passwort");
 
 // 3) Heute-Seite und Krafterfassung
 check(await page.isVisible("text=Kraft A"), "Heute zeigt die heutige Krafteinheit");

@@ -7,31 +7,38 @@ E2E="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$E2E/.." && pwd)"
 WORK="$E2E/.state/supabase-projekt"
 mkdir -p "$E2E/.state/shots" "$WORK"
-rm -f "$E2E/.state/mock-requests.log"
+rm -f "$E2E/.state/mock-requests.log" "$E2E/.state/passwort-gesetzt.json"
 # Reste eines früheren Laufs beenden (App-Port 3000, Mock-Port 4010)
 fuser -k 3000/tcp 4010/tcp >/dev/null 2>&1 || true
 
-# 1) Supabase-Projekt mit unseren Migrationen, Seed und der Login-Mail-Vorlage aus README_SETUP.md
+# 1) Supabase-Projekt mit unseren Migrationen, Seed und den Mail-Vorlagen aus README_SETUP.md
 cd "$WORK"
-[ -f supabase/config.toml ] || npx --yes supabase init --force >/dev/null
+# Supabase-CLI 2.x: ab 3.x heißt die Konfiguration config.jsonc statt config.toml
+[ -f supabase/config.toml ] || { rm -rf supabase; npx --yes supabase@2 init --force >/dev/null; }
 rm -rf supabase/migrations supabase/seed.sql && cp -r "$ROOT/supabase/migrations" "$ROOT/supabase/seed.sql" supabase/
 mkdir -p supabase/templates
 python3 - "$ROOT/README_SETUP.md" <<'PY'
 import re, sys
-html = re.search(r"```html\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1)
-open("supabase/templates/magic_link.html", "w").write(html)
+readme = open(sys.argv[1]).read()
+for name in ("recovery", "confirmation"):
+    html = re.search(r"<!-- vorlage:" + name + r" -->\s*```html\n(.*?)```", readme, re.S).group(1)
+    open(f"supabase/templates/{name}.html", "w").write(html)
 c = open("supabase/config.toml").read()
 # nur die globale Registrierung abschalten (nicht den E-Mail-Login unter [auth.email])
 c = re.sub(r"(# Allow/disallow new user signups to your project\.\n)enable_signup = (true|false)", r"\1enable_signup = false", c)
 c = re.sub(r"(\[auth\.email\][^\[]*?)enable_signup = false", r"\1enable_signup = true", c, flags=re.S)
+# wie in Produktion: Adresse muss bestätigt sein, Passwort mind. 8 Zeichen
+c = re.sub(r"(\[auth\.email\][^\[]*?)enable_confirmations = (true|false)", r"\1enable_confirmations = true", c, flags=re.S)
+c = re.sub(r"(?m)^minimum_password_length = \d+", "minimum_password_length = 8", c)
 c = re.sub(r"(?m)^email_sent = \d+", "email_sent = 200", c)
-if "[auth.email.template.magic_link]" not in c:
-    c += '\n[auth.email.template.magic_link]\nsubject = "Dein Login für PT-Coach"\ncontent_path = "./supabase/templates/magic_link.html"\n'
+for name, subject in (("recovery", "Passwort für PT-Coach festlegen"), ("confirmation", "Bestätige deine Adresse für PT-Coach")):
+    if f"[auth.email.template.{name}]" not in c:
+        c += f'\n[auth.email.template.{name}]\nsubject = "{subject}"\ncontent_path = "./supabase/templates/{name}.html"\n'
 open("supabase/config.toml", "w").write(c)
 PY
-npx supabase stop --no-backup >/dev/null 2>&1 || true
-npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,storage-api,postgres-meta >/dev/null
-eval "$(npx supabase status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
+npx --yes supabase@2 stop --no-backup >/dev/null 2>&1 || true
+npx --yes supabase@2 start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,storage-api,postgres-meta >/dev/null
+eval "$(npx --yes supabase@2 status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
 
 # 2) Mock-Server (Strava + Claude) und App
 node "$E2E/mock.mjs" > "$E2E/.state/mock.out" 2>&1 &

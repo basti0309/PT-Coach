@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { freeShortCode, inviteCodeMatches, loadInviteCode } from "@/lib/accounts/invite";
 import { env } from "@/lib/env";
 import { allowFromThisIp, TOO_MANY } from "@/lib/accounts/rate-limit";
+import { passwordProblem } from "@/lib/accounts/password";
 
 export interface RegisterState {
   done?: boolean;
@@ -19,7 +20,10 @@ const schema = z.object({
   code: z.string().trim().min(1, "Bitte den Einladungscode eingeben.").max(100),
 });
 
-/** Selbstregistrierung mit Einladungscode: legt ein Kundenkonto an und schickt den Anmelde-Code. */
+/**
+ * Selbstregistrierung mit Einladungscode: legt ein Kundenkonto mit Passwort an und schickt die
+ * Bestätigungsmail. Anmelden klappt erst, wenn die Adresse über den Link bestätigt ist.
+ */
 export async function registerWithInvite(_prev: RegisterState, formData: FormData): Promise<RegisterState> {
   const parsed = schema.safeParse({
     fullName: formData.get("fullName"),
@@ -28,6 +32,9 @@ export async function registerWithInvite(_prev: RegisterState, formData: FormDat
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const { fullName, email, code } = parsed.data;
+  const password = String(formData.get("password") ?? "");
+  const problem = passwordProblem(password, String(formData.get("repeat") ?? ""));
+  if (problem) return { error: problem };
   if (!(await allowFromThisIp("registrieren", 10, 60 * 60))) return { error: TOO_MANY };
 
   const admin = createSupabaseAdminClient();
@@ -39,7 +46,7 @@ export async function registerWithInvite(_prev: RegisterState, formData: FormDat
   const { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
   if (existing) return { error: "Zu dieser Adresse gibt es schon ein Konto – bitte einfach anmelden." };
 
-  const created = await admin.auth.admin.createUser({ email, email_confirm: true });
+  const created = await admin.auth.admin.createUser({ email, password, email_confirm: false });
   if (!created.data.user) return { error: "Das Konto konnte nicht angelegt werden. Bitte später erneut versuchen." };
   const id = created.data.user.id;
   const { error } = await admin
@@ -52,9 +59,13 @@ export async function registerWithInvite(_prev: RegisterState, formData: FormDat
   await admin.from("client_profiles").insert({ client_id: id });
 
   const supabase = await createSupabaseServerClient();
-  await supabase.auth.signInWithOtp({
+  const { error: mailError } = await supabase.auth.resend({
+    type: "signup",
     email,
-    options: { shouldCreateUser: false, emailRedirectTo: `${env.siteUrl()}/auth/callback` },
+    options: { emailRedirectTo: `${env.siteUrl()}/auth/callback` },
   });
+  if (mailError) {
+    return { error: `Das Konto ist angelegt, aber die Bestätigungsmail kam nicht raus (${mailError.message}). Bitte wende dich an deinen Coach.` };
+  }
   return { done: true, email };
 }

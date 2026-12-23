@@ -7,7 +7,7 @@ Siehe auch `AGENTS.md` (Hinweis von Next.js: Version 16.4 weicht von älterem Wi
 
 ## Stack
 - Next.js 16 (App Router, `src/app`), TypeScript strict, Tailwind CSS 4, React 19
-- Supabase: Postgres + Auth (Magic Link / Code) + Row Level Security + Realtime (Chat)
+- Supabase: Postgres + Auth (E-Mail + Passwort; Links per Mail nur zum Passwort-Festlegen und Bestätigen) + Row Level Security + Realtime (Chat)
 - Zod 4 (Validierung, einzige Quelle der Wahrheit für das Plan-Schema), Recharts (Graphen), Vitest (Tests)
 - Claude API über `@anthropic-ai/sdk` (nur serverseitig, `ANTHROPIC_API_KEY`)
 - `cacheComponents` ist bewusst **nicht** aktiviert (klassisches dynamisches Rendering).

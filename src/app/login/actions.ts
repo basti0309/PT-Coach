@@ -8,7 +8,7 @@ import { env } from "@/lib/env";
 import { allowFromThisIp, TOO_MANY } from "@/lib/accounts/rate-limit";
 
 export interface LoginState {
-  step: "email" | "code";
+  mode: "login" | "reset";
   email: string;
   message?: string;
   error?: string;
@@ -16,50 +16,62 @@ export interface LoginState {
 
 const emailSchema = z.email();
 
-async function requestLogin(_prev: LoginState, formData: FormData): Promise<LoginState> {
-  const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  if (!emailSchema.safeParse(email).success) {
-    return { step: "email", email, error: "Bitte eine gültige E-Mail-Adresse eingeben." };
+function readEmail(formData: FormData): string {
+  return String(formData.get("email") ?? "").trim().toLowerCase();
+}
+
+export async function loginAction(prev: LoginState, formData: FormData): Promise<LoginState> {
+  const intent = String(formData.get("intent") ?? "login");
+  if (intent === "show-reset") return { mode: "reset", email: readEmail(formData) || prev.email };
+  if (intent === "show-login") return { mode: "login", email: prev.email };
+  return intent === "reset" ? requestPasswordMail(formData) : signIn(formData);
+}
+
+async function signIn(formData: FormData): Promise<LoginState> {
+  const email = readEmail(formData);
+  const password = String(formData.get("password") ?? "");
+  if (!emailSchema.safeParse(email).success || !password) {
+    return { mode: "login", email, error: "Bitte E-Mail-Adresse und Passwort eingeben." };
   }
-  if (!(await allowFromThisIp("login-senden", 10, 15 * 60))) return { step: "email", email, error: TOO_MANY };
+  if (!(await allowFromThisIp("login-passwort", 20, 15 * 60))) return { mode: "login", email, error: TOO_MANY };
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) {
+    if (error.code === "email_not_confirmed") {
+      return {
+        mode: "login",
+        email,
+        error: "Bitte bestätige zuerst deine E-Mail-Adresse über den Link aus der Registrierungs-Mail.",
+      };
+    }
+    // Gleiche Antwort für unbekannte Adresse und falsches Passwort (keine Auskunft, wer Kunde ist).
+    return { mode: "login", email, error: "E-Mail-Adresse oder Passwort stimmt nicht." };
+  }
+  redirect("/");
+}
+
+/** Schickt den Link zum Festlegen bzw. Zurücksetzen des Passworts. */
+async function requestPasswordMail(formData: FormData): Promise<LoginState> {
+  const email = readEmail(formData);
+  if (!emailSchema.safeParse(email).success) {
+    return { mode: "reset", email, error: "Bitte eine gültige E-Mail-Adresse eingeben." };
+  }
+  if (!(await allowFromThisIp("passwort-mail", 10, 15 * 60))) return { mode: "reset", email, error: TOO_MANY };
   try {
     await ensureCoachAccount(email);
     if (await isKnownEmail(email)) {
       const supabase = await createSupabaseServerClient();
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { shouldCreateUser: false, emailRedirectTo: `${env.siteUrl()}/auth/callback` },
-      });
-      if (error) {
-        return { step: "email", email, error: `Versand fehlgeschlagen: ${error.message}` };
-      }
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${env.siteUrl()}/passwort` });
+      if (error) return { mode: "reset", email, error: `Versand fehlgeschlagen: ${error.message}` };
     }
   } catch (e) {
-    return { step: "email", email, error: e instanceof Error ? e.message : "Unbekannter Fehler" };
+    return { mode: "reset", email, error: e instanceof Error ? e.message : "Unbekannter Fehler" };
   }
   // Gleiche Antwort für unbekannte Adressen (keine Auskunft, wer Kunde ist).
   return {
-    step: "code",
+    mode: "login",
     email,
     message:
-      "Wenn diese Adresse freigeschaltet ist, haben wir dir eine E-Mail geschickt. Tippe auf den Link oder gib den Code aus der E-Mail hier ein.",
+      "Wenn diese Adresse freigeschaltet ist, haben wir dir eine E-Mail geschickt. Tippe auf den Link darin und lege dein Passwort fest.",
   };
-}
-
-export async function loginAction(prev: LoginState, formData: FormData): Promise<LoginState> {
-  return formData.get("intent") === "code" ? verifyCode(prev, formData) : requestLogin(prev, formData);
-}
-
-async function verifyCode(prev: LoginState, formData: FormData): Promise<LoginState> {
-  const token = String(formData.get("code") ?? "").replace(/\s/g, "");
-  if (!/^\d{6,10}$/.test(token)) {
-    return { ...prev, error: "Bitte den Zahlencode aus der E-Mail eingeben." };
-  }
-  if (!(await allowFromThisIp("login-code", 20, 15 * 60))) return { ...prev, error: TOO_MANY };
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.verifyOtp({ email: prev.email, token, type: "email" });
-  if (error) {
-    return { ...prev, error: "Der Code ist ungültig oder abgelaufen. Fordere einen neuen an." };
-  }
-  redirect("/");
 }
