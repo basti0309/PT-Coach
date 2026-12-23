@@ -31,6 +31,7 @@ export async function setPasswordViaMail(page, email) {
   const since = Date.now() - 1000;
   await page.goto(BASE + "/login");
   await page.click("text=Passwort vergessen oder noch keins?");
+  await page.waitForSelector("button:has-text('Link senden')");
   await page.fill("#email", email);
   await page.click("button:has-text('Link senden')");
   await page.waitForSelector("text=Wenn diese Adresse freigeschaltet ist");
