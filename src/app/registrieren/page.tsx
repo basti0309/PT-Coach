@@ -10,7 +10,7 @@ export default function RegisterPage() {
       <div className="text-center">
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-600 text-xl font-extrabold text-white">PT</div>
         <h1 className="h1">Registrieren</h1>
-        <p className="muted">Mit dem Einladungscode deines Coaches. Ein Passwort brauchst du nicht.</p>
+        <p className="muted">Mit dem Einladungscode deines Coaches.</p>
       </div>
       <div className="card">
         <RegisterForm />

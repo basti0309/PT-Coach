@@ -13,11 +13,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           PT
         </div>
         <h1 className="h1">PT-Coach</h1>
-        <p className="muted">Anmeldung ohne Passwort – per Link oder Code aus der E-Mail.</p>
+        <p className="muted">Mit E-Mail-Adresse und Passwort.</p>
       </div>
       {fehler && (
         <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
-          Die Anmeldung hat nicht geklappt (Link abgelaufen oder schon benutzt). Bitte erneut anfordern.
+          Der Link hat nicht funktioniert (abgelaufen oder schon benutzt). Bitte unten über „Passwort vergessen“ einen neuen anfordern.
         </p>
       )}
       <div className="card">

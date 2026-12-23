@@ -55,7 +55,7 @@ export function NewClientForm() {
         {pending ? "Lege an …" : "Kunden anlegen"}
       </button>
       <p className="muted">
-        Danach kann sich der Kunde mit dieser Adresse in der App anmelden (Link oder Code per E-Mail).
+        Danach legt der Kunde auf der Anmeldeseite über „Passwort vergessen oder noch keins?“ sein Passwort fest (Link per E-Mail) und meldet sich damit an.
       </p>
     </form>
   );

@@ -14,7 +14,7 @@ Was jetzt noch fehlt, ist zweigeteilt:
 | Claude-API-Key erstellen | ✔ (A3) | |
 | Supabase-URL und -Schlüssel notieren (alter Schritt 1d) | – entfällt | ✔ trägt sie direkt in Vercel ein |
 | Migrationen und Realtime prüfen, ggf. nachholen | | ✔ (B1) |
-| Login-Mailvorlage, Adressen, Registrierung abschalten (Supabase) | | ✔ (B2) |
+| Mailvorlagen (Passwort, Bestätigung), Adressen, Registrierung abschalten (Supabase) | | ✔ (B2) |
 | Code nach `main` übernehmen, Vercel-Projekt anlegen, Variablen setzen, veröffentlichen | Freigabe | ✔ (B3) |
 | Strava-App anlegen | ✔ (A4) | nennt dir die Werte |
 | Erster Login als Coach, Strava-Webhook per Button | ✔ (A5) | prüft danach |
@@ -43,7 +43,7 @@ Nach der Einrichtung kannst du beide Tokens bei Supabase und Vercel wieder lösc
 
 ### A2. E-Mail-Versand (SMTP)
 
-Der eingebaute Versand von Supabase schickt nur an Mitglieder deines Supabase-Teams und nur wenige Mails pro Stunde. Kunden bekämen also keine Login-Mails. Du brauchst einen Versanddienst, und das kann nur du einrichten, weil dafür ein Konto mit Passwort bzw. eine eigene Domain nötig ist:
+Der eingebaute Versand von Supabase schickt nur an Mitglieder deines Supabase-Teams und nur wenige Mails pro Stunde. Kunden bekämen also keine Mails zum Festlegen des Passworts und keine Bestätigungsmails. Du brauchst einen Versanddienst, und das kann nur du einrichten, weil dafür ein Konto mit Passwort bzw. eine eigene Domain nötig ist:
 
 - **Mit eigener Domain:** z. B. Resend, Brevo oder Postmark (kostenlose Einstiegstarife). Die Domain beim Anbieter bestätigen; der Anbieter zeigt dir Host, Port, Benutzer und Passwort.
 - **Ohne eigene Domain:** Viele normale E-Mail-Postfächer bieten einen SMTP-Zugang (Host/Port stehen in der Hilfe des Anbieters; oft muss man den Zugang für externe Programme in den Postfach-Einstellungen erst erlauben). Das reicht für wenige Kunden.
@@ -68,7 +68,7 @@ Hinweis: Neue Strava-Apps dürfen anfangs oft nur wenige Athleten verbinden, und
 
 ### A5. Erster Login und Strava-Webhook
 
-1. Die App-Adresse öffnen → deine Coach-E-Mail eingeben → **Anmeldelink senden** → Link antippen oder Code eingeben. Das Coach-Konto entsteht dabei automatisch.
+1. Die App-Adresse öffnen → **Passwort vergessen oder noch keins?** → deine Coach-E-Mail eingeben → **Link senden** → Link in der Mail antippen → Passwort festlegen. Das Coach-Konto entsteht dabei automatisch. Danach meldest du dich mit E-Mail und Passwort an; auf dem iPhone bietet Safari an, das Passwort im Schlüsselbund zu sichern und später per Face ID einzusetzen.
 2. Im Coach-Bereich **Einrichtung** öffnen: alle Variablen ✅? Dann **„Strava-Webhook registrieren“** drücken. Der Status muss „✓ aktiv“ zeigen.
 3. Optional: unter **Einrichtung → Selbstregistrierung** einen Einladungscode erzeugen.
 
@@ -94,7 +94,7 @@ Claude erledigt diese Schritte in einer neuen Sitzung mit den Schlüsseln aus A1
   - Ist Realtime für den Chat aktiv?
   - Der Rechte-Test wird erneut ausgeführt; erwartet sind „ALLE TESTS BESTANDEN (85)“.
 - **B2 Supabase-Anmeldung einstellen:**
-  - Login-Mailvorlage mit Link und Code (Text siehe Anhang).
+  - Mailvorlagen „Reset Password“ und „Confirm signup“ (Text siehe Anhang), Mindestlänge für Passwörter 8 Zeichen.
   - Site URL und Redirect URLs auf die App-Adresse.
   - „Allow new users to sign up“ ausschalten; Konten legt nur die App an.
 - **B3 Veröffentlichen:**
@@ -114,13 +114,22 @@ Claude erledigt diese Schritte in einer neuen Sitzung mit den Schlüsseln aus A1
 Falls du Teil B lieber selbst machst:
 
 1. **Supabase-Werte:** Project Settings → API (bzw. API Keys): **Project URL**, **anon/publishable** Key, **service_role/secret** Key (geheim!).
-2. **Login-Mailvorlage:** Authentication → Emails → Templates → **Magic Link**, Betreff „Dein Login für PT-Coach“, Inhalt:
-   ```html
-   <h2>Anmelden bei PT-Coach</h2>
-   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">Hier tippen, um dich anzumelden</a></p>
-   <p>Oder diesen Code in der App eingeben: <strong>{{ .Token }}</strong></p>
-   <p>Der Link und der Code gelten nur kurz und nur einmal.</p>
-   ```
+2. **Mailvorlagen:** Authentication → Emails → Templates.
+   - **Reset Password**, Betreff „Passwort für PT-Coach festlegen“, Inhalt:
+     <!-- vorlage:recovery -->
+     ```html
+     <h2>Passwort für PT-Coach festlegen</h2>
+     <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery">Hier tippen und dein Passwort festlegen</a></p>
+     <p>Der Link gilt nur kurz und nur einmal. Wenn du das nicht angefordert hast, ignoriere diese E-Mail.</p>
+     ```
+   - **Confirm signup**, Betreff „Bestätige deine Adresse für PT-Coach“, Inhalt:
+     <!-- vorlage:confirmation -->
+     ```html
+     <h2>Willkommen bei PT-Coach</h2>
+     <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup">Hier tippen, um deine E-Mail-Adresse zu bestätigen</a></p>
+     <p>Danach meldest du dich in der App mit E-Mail-Adresse und Passwort an.</p>
+     ```
+   - Authentication → Sign In / Providers → Email: „Minimum password length“ auf 8.
 3. **Adressen:** Authentication → URL Configuration: Site URL = App-Adresse, Redirect URLs: `https://DEINE-APP/**`. Authentication → Sign In / Providers: Email an, „Allow new users to sign up“ aus.
 4. **Realtime:** Database → Publications → `supabase_realtime`: Tabelle `messages` an.
 5. **Vercel:** Add New → Project → Repository `PT-Coach` importieren, Variablen eintragen (Vorlage `.env.example`):
@@ -144,7 +153,7 @@ Falls du Teil B lieber selbst machst:
 
 - **1 Projekt:** supabase.com → New project, Region Central EU (Frankfurt).
 - **1a Migrationen:** SQL Editor → nacheinander `supabase/migrations/20261027000100_grundgeruest.sql`, `…000200_standarddaten.sql`, `…000300_absicherung.sql`, `20261028000100_programm_bloecke.sql`, `20261028000200_testarten.sql`, `20261028000300_fragebogen.sql`, `20261028000400_verlauf_loeschen.sql` und `20261029000100_equipment.sql` je einmal ausführen, jede Datei als eigene Ausführung (wichtig für `…_testarten.sql`: neue Testarten sind erst nach dieser Ausführung nutzbar). Neue Migrationen später nur zusätzlich, in Namensreihenfolge.
-- **1b Demo-Daten (optional):** `supabase/seed.sql`; entfernen mit `supabase/seed_entfernen.sql`.
+- **1b Demo-Daten (optional):** `supabase/seed.sql`, danach `supabase/seed_personas.sql` (acht Demo-Personas mit Fragebogen und Tests, ohne Pläne; siehe `docs/DEMO-PERSONAS.md`); entfernen mit `supabase/seed_entfernen.sql`.
 - **1c Rechte-Test:** `supabase/tests/rls_test.sql` → letzte Zeile „ALLE TESTS BESTANDEN (85)“.
 
 ---
@@ -153,8 +162,8 @@ Falls du Teil B lieber selbst machst:
 
 | Problem | Lösung |
 |---|---|
-| Keine Login-Mail | SMTP (A2) eingerichtet? Spam-Ordner? Ist die Adresse als Kunde angelegt bzw. die Coach-Adresse? |
-| Link führt zu „Anmeldung hat nicht geklappt“ | Link abgelaufen/schon benutzt → neu anfordern; Site URL/Redirect URLs prüfen |
+| Keine Mail zum Passwort festlegen | SMTP (A2) eingerichtet? Spam-Ordner? Ist die Adresse als Kunde angelegt bzw. die Coach-Adresse? |
+| Link führt zu „Der Link hat nicht funktioniert“ | Link abgelaufen/schon benutzt → über „Passwort vergessen“ neu anfordern; Site URL/Redirect URLs prüfen |
 | „Kein Zugang“ nach Login | Konto ist weder Coach noch angelegter/registrierter Kunde |
 | Strava-Verbindung schlägt fehl | Callback Domain (A4) muss exakt der App-Domain entsprechen |
 | Strava-Aktivitäten kommen nicht an | Einrichtung → Webhook-Status prüfen; nur Aktivitäten **ab** Verbindung werden übernommen |
